@@ -1,0 +1,6 @@
+/config.js
+  Cache-Control: no-cache
+/admin/sw.js
+  Cache-Control: no-cache
+/admin/*
+  Cache-Control: no-cache

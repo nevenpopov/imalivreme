@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Има ли време?</title>
+  <meta name="theme-color" content="#14213d">
+  <link rel="icon" type="image/png" href="/icon-192.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <style>
+    :root { --bg:#14213d; --fg:#f5f5f5; --accent:#fca311; --yes:#2ecc71; --no:#e74c3c; }
+    * { box-sizing:border-box; }
+    html, body { height:100%; margin:0; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--fg);
+      display:flex; align-items:center; justify-content:center; text-align:center;
+      padding: 24px;
+    }
+    main { width:100%; max-width:520px; }
+    button {
+      font: inherit; cursor:pointer; border:0; border-radius:999px;
+      transition: transform .1s ease, opacity .2s;
+    }
+    button:active { transform: scale(.97); }
+    button:disabled { opacity:.6; cursor:default; }
+    #ask {
+      background: var(--accent); color:#14213d; font-weight:800;
+      font-size: clamp(1.8rem, 7vw, 2.6rem); padding: .9em 1.4em;
+      box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    }
+    #again { background:transparent; color:var(--fg); border:2px solid rgba(255,255,255,.4); padding:.6em 1.4em; font-size:1.1rem; margin-top:2rem; }
+    .result { font-size: clamp(2.6rem, 12vw, 4.5rem); font-weight:900; margin:0; }
+    .result.yes { color: var(--yes); }
+    .result.no  { color: var(--no); }
+    .muted { opacity:.75; font-size:1.15rem; }
+    .spinner {
+      width:56px; height:56px; margin: 0 auto 1.2rem; border-radius:50%;
+      border:5px solid rgba(255,255,255,.2); border-top-color: var(--accent);
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    [hidden] { display:none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <section id="idle">
+    <button id="ask">Има ли време?</button>
+  </section>
+
+  <section id="waiting" hidden>
+    <div class="spinner"></div>
+    <p class="muted">Чакаме отговор…</p>
+  </section>
+
+  <section id="done" hidden>
+    <p id="result" class="result"></p>
+    <p id="note" class="muted"></p>
+    <button id="again">Питай пак</button>
+  </section>
+</main>
+
+<script src="/config.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const API = self.API_BASE;
+  const KEY = "imalivreme:q";
+  let timer = null;
+
+  function show(section) {
+    for (const s of ["idle", "waiting", "done"]) $(s).hidden = s !== section;
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    timer = null;
+    localStorage.removeItem(KEY);
+  }
+
+  function finish(d) {
+    stop();
+    const r = $("result");
+    r.className = "result";
+    $("note").textContent = "";
+    if (d.status === "answered") {
+      r.textContent = d.text;
+      r.classList.add(d.answer === "yes" ? "yes" : "no");
+    } else {
+      r.textContent = "Няма отговор";
+      $("note").textContent = "В момента никой не отговаря. Опитай пак по-късно.";
+    }
+    show("done");
+  }
+
+  function error(msg) {
+    stop();
+    $("result").className = "result";
+    $("result").textContent = "";
+    $("note").textContent = msg;
+    show("done");
+  }
+
+  // Poll the question every 2 s until it is answered or expires.
+  function listen(id) {
+    show("waiting");
+    clearTimeout(timer);
+    const tick = async () => {
+      try {
+        const r = await fetch(`${API}/ask/${id}`, { cache: "no-store" });
+        if (r.status === 404) return error("Нещо се обърка. Опитай пак.");
+        if (r.ok) {
+          const d = await r.json();
+          if (d.status !== "pending") return finish(d);
+        }
+      } catch { /* network hiccup: keep trying */ }
+      timer = setTimeout(tick, 2000);
+    };
+    timer = setTimeout(tick, 1500);
+  }
+
+  async function ask() {
+    $("ask").disabled = true;
+    try {
+      const r = await fetch(`${API}/ask`, { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) return error(d.detail || "Нещо се обърка. Опитай пак.");
+      localStorage.setItem(KEY, d.id);
+      d.status === "pending" ? listen(d.id) : finish(d);
+    } catch {
+      error("Няма връзка. Опитай пак.");
+    } finally {
+      $("ask").disabled = false;
+    }
+  }
+
+  $("ask").addEventListener("click", ask);
+  $("again").addEventListener("click", () => show("idle"));
+
+  // Resume a question that was still open when the page was reloaded.
+  (async () => {
+    const id = localStorage.getItem(KEY);
+    if (!id) return;
+    try {
+      const r = await fetch(`${API}/ask/${id}`, { cache: "no-store" });
+      if (!r.ok) return localStorage.removeItem(KEY);
+      const d = await r.json();
+      d.status === "pending" ? listen(id) : localStorage.removeItem(KEY);
+    } catch { /* stay idle */ }
+  })();
+</script>
+</body>
+</html>

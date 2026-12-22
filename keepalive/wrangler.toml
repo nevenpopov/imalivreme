@@ -1,0 +1,10 @@
+name = "imalivreme-keepalive"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[vars]
+API_BASE = "https://YOUR-PROJECT-REF.supabase.co/functions/v1/api"
+
+[triggers]
+crons = ["0 7 */2 * *"]   # every 2 days at 07:00 UTC
